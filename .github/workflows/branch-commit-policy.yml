@@ -1,0 +1,81 @@
+
+name: Branch & Commit Policy
+
+on:
+  push:
+    branches:
+      - '**'   # Validate all branches
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # IMPORTANT: we need full commit history
+
+      - name: Validate branch name & commit messages
+        run: |
+          echo "Running branch + commit policy checks..."
+
+          # Extract branch name from GITHUB_REF
+          BRANCH="${GITHUB_REF#refs/heads/}"
+
+          echo "Branch: $BRANCH"
+
+          # Regex for valid branches (case-insensitive)
+          if ! echo "$BRANCH" | grep -Ei '^(feature|hotfix|defect|bug|release)\/chng-[0-9]+(-[a-z0-9-]+)?$' >/dev/null; then
+            echo "Invalid branch name: $BRANCH"
+            echo "Expected format: (feature|hotfix|defect|bug)/chng-<number>"
+            exit 1
+          fi
+
+          # Extract JIRA ID from branch (lowercase)
+          JIRA_ID=$(echo "$BRANCH" | grep -Eio 'chng-[0-9]+')
+
+          echo "Required Jira ID prefix: $JIRA_ID"
+
+          # Get pushed commits
+          COMMITS=$(git rev-list ${{ github.event.before }}..${{ github.sha }})
+
+          if [ -z "$COMMITS" ]; then
+            COMMITS="${{ github.sha }}"
+          fi
+          # Function: check if commit is a merge commit
+          is_merge_commit() {
+            PARENTS=$(git rev-list --parents -n 1 "$1")
+            COUNT=$(echo "$PARENTS" | wc -w)
+            test "$COUNT" -gt 2
+          }
+
+          FAILED=0
+
+          for COMMIT in $COMMITS; do
+            if is_merge_commit "$COMMIT"; then
+              echo "Skipping merge commit: $COMMIT"
+              continue
+            fi
+
+            MESSAGE=$(git log -1 --pretty=format:%s "$COMMIT")
+
+            # Compare lowercase versions
+            LOWER_MSG=$(echo "$MESSAGE" | tr '[:upper:]' '[:lower:]')
+            LOWER_JIRA=$(echo "$JIRA_ID" | tr '[:upper:]' '[:lower:]')
+
+            if [[ "$LOWER_MSG" != "$LOWER_JIRA"* ]]; then
+              echo "Commit $COMMIT does not start with JIRA ID $JIRA_ID"
+              echo "   Message: $MESSAGE"
+              FAILED=1
+            else
+              echo "✔ $COMMIT OK"
+            fi
+          done
+
+          if [ "$FAILED" -ne 0 ]; then
+            echo "Commit message validation failed."
+            exit 1
+          fi
+
+          echo "✔ All checks passed."
