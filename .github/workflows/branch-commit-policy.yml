@@ -22,7 +22,6 @@ jobs:
 
           # Extract branch name from GITHUB_REF
           BRANCH="${GITHUB_REF#refs/heads/}"
-
           echo "Branch: $BRANCH"
 
           # Regex for valid branches (case-insensitive)
@@ -34,15 +33,17 @@ jobs:
 
           # Extract JIRA ID from branch (lowercase)
           JIRA_ID=$(echo "$BRANCH" | grep -Eio 'chng-[0-9]+')
-
           echo "Required Jira ID prefix: $JIRA_ID"
 
-          # Get pushed commits
-          COMMITS=$(git rev-list ${{ github.event.before }}..${{ github.sha }})
-
-          if [ -z "$COMMITS" ]; then
+          # Determine commits to check
+          if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            # New branch: only latest commit exists
             COMMITS="${{ github.sha }}"
+          else
+            # Existing branch: check all commits in push
+            COMMITS=$(git rev-list ${{ github.event.before }}..${{ github.sha }})
           fi
+
           # Function: check if commit is a merge commit
           is_merge_commit() {
             PARENTS=$(git rev-list --parents -n 1 "$1")
@@ -69,7 +70,7 @@ jobs:
               echo "   Message: $MESSAGE"
               FAILED=1
             else
-              echo "✔ $COMMIT OK"
+              echo "$COMMIT OK"
             fi
           done
 
@@ -78,4 +79,4 @@ jobs:
             exit 1
           fi
 
-          echo "✔ All checks passed."
+          echo "All checks passed."
